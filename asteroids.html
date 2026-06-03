@@ -223,6 +223,41 @@ canvas { display:block; position:fixed; top:0; left:0; }
 }
 .shop-card.corrupted { border-color:rgba(255,68,255,.45); background:rgba(255,68,255,.06); }
 .shop-card.corrupted .shop-card-name { color:#f6f; }
+
+#sanity-mutation-bar {
+  position:fixed; top:92px; left:50%; transform:translateX(-50%);
+  display:flex; gap:5px; flex-wrap:wrap; justify-content:center;
+  max-width:420px; pointer-events:none; z-index:10;
+}
+.sanity-mut-badge {
+  font-size:7px; letter-spacing:1px; padding:2px 6px;
+  border:1px solid rgba(255,102,255,.45); color:#f6f;
+  background:rgba(0,0,0,.45); text-shadow:0 0 4px #f6f;
+}
+#mutation-screen { background:rgba(0,0,12,.94); }
+.mutation-title {
+  font-size:30px; letter-spacing:7px; color:#f6f;
+  text-shadow:0 0 24px #f6f; margin-bottom:4px; text-align:center;
+}
+.mutation-sub { font-size:9px; letter-spacing:4px; opacity:.45; margin-bottom:22px; text-align:center; }
+.mutation-tier { font-size:11px; letter-spacing:3px; color:#fa0; margin-bottom:18px; text-align:center; }
+#mutation-items {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+  gap:14px; width:100%; max-width:720px; margin-bottom:18px;
+}
+.mutation-card {
+  border:1px solid rgba(255,102,255,.35); padding:16px 14px;
+  background:rgba(255,102,255,.05); cursor:pointer;
+  transition:border-color .18s, background .18s, box-shadow .18s;
+  display:flex; flex-direction:column; gap:7px;
+}
+.mutation-card:hover { border-color:#f6f; background:rgba(255,102,255,.12); box-shadow:0 0 18px rgba(255,102,255,.3); }
+.mutation-card.owned { opacity:.35; cursor:not-allowed; }
+.mutation-card-icon { font-size:22px; }
+.mutation-card-name { font-size:11px; letter-spacing:3px; color:#f6f; }
+.mutation-card-desc { font-size:9px; letter-spacing:1px; opacity:.55; line-height:1.5; }
+.mutation-card.synergy { font-size:8px; letter-spacing:1px; color:#0f8; opacity:.7; }
+
 .shop-card.corrupted .sc-downside { font-size:8px; color:#f44; letter-spacing:1px; margin-top:4px; line-height:1.4; }
 
 #boss-bar .bb-fill { height:5px; background:#f44; box-shadow:0 0 6px #f44; transition:width .1s linear; }
@@ -374,6 +409,7 @@ canvas { display:block; position:fixed; top:0; left:0; }
   <div id="sanity-track"><div id="sanity-fill"></div></div>
 </div>
 <div id="event-announce"></div>
+<div id="sanity-mutation-bar"></div>
 <div id="pu-bar"></div>
 <div id="wave-announce"></div>
 <div id="combo-display"></div>
@@ -445,6 +481,15 @@ canvas { display:block; position:fixed; top:0; left:0; }
 </div>
 
 <!-- SHOP -->
+<!-- SANITY MUTATION PICK -->
+<div class="screen hidden" id="mutation-screen">
+  <div class="mutation-title">SANITY FORGE</div>
+  <div class="mutation-sub">REALITY BENDS — CHOOSE YOUR CORRUPTION</div>
+  <div class="mutation-tier" id="mutation-tier-label">TIER: UNSTABLE</div>
+  <div id="mutation-items"></div>
+  <div style="font-size:9px;letter-spacing:2px;opacity:.35;text-align:center">LOW SANITY UNLOCKS POWER — AND PERIL</div>
+</div>
+
 <div class="screen hidden" id="shop-screen">
   <div class="shop-title">SUPPLY DEPOT</div>
   <div class="shop-sub">RESTOCK BETWEEN SECTORS</div>
@@ -689,7 +734,7 @@ const TAU = Math.PI * 2;
 const keys = {};
 window.addEventListener('keydown', e => {
   if(e.code==='Space') e.preventDefault();
-  if((e.code==='KeyP' || e.code==='Escape') && (currentScreen==='play' || currentScreen==='pause')){
+  if((e.code==='KeyP' || e.code==='Escape') && (currentScreen==='play' || currentScreen==='pause') && currentScreen!=='mutation'){
     e.preventDefault();
     G.togglePause();
     return;
@@ -782,7 +827,7 @@ function randEdge(){
 }
 
 const SIZES={large:42,medium:22,small:11};
-const POINTS={large:20,medium:50,small:100,turret:150,drone:250};
+const POINTS={large:20,medium:50,small:100,turret:150,drone:250,alien:220};
 const BASE_FIRE=0.22;
 // ═══════════════════════════════════════════════════════
 // SANITY, ARCHETYPES, ELITES, EVENTS
@@ -800,8 +845,275 @@ const EVENT_DEFS = {
   void_breach:    { name:'VOID BREACH',    color:'#909', duration:11 },
   solar_flare:    { name:'SOLAR FLARE',    color:'#ff4', duration:9  },
   black_hole:     { name:'BLACK HOLE',     color:'#c0f', duration:10 },
+  alien_invasion: { name:'ALIEN INVASION', color:'#0f8', duration:16 },
 };
 const BOSS_PHASE_NAMES = ['','SHELL','FRACTURED','CORE EXPOSED','DESPERATION'];
+const SANITY_MUTATIONS = [
+  {
+    id:'fractured_fury', name:'FRACTURED FURY', icon:'⚡',
+    desc:'Missing sanity increases damage. At 0 sanity: +60% damage.',
+    synergy:'Stacks with low sanity play',
+    apply(gs){ gs.sanityBuild.push('fractured_fury'); },
+  },
+  {
+    id:'psychic_echo', name:'PSYCHIC ECHO', icon:'◎',
+    desc:'Hallucinations become hostile phantoms that hunt enemies.',
+    synergy:'Sanity Build: summon army',
+    apply(gs){ gs.sanityBuild.push('psychic_echo'); },
+  },
+  {
+    id:'void_hunger', name:'VOID HUNGER', icon:'◉',
+    desc:'Kills restore double sanity while below 50%.',
+    synergy:'Sustain through aggression',
+    apply(gs){ gs.sanityBuild.push('void_hunger'); },
+  },
+  {
+    id:'mind_break', name:'MIND BREAK', icon:'☢',
+    desc:'Critical sanity grants +80% damage but drains 1 sanity/sec.',
+    synergy:'High risk burst window',
+    apply(gs){ gs.sanityBuild.push('mind_break'); },
+  },
+  {
+    id:'reality_rift', name:'REALITY RIFT', icon:'✦',
+    desc:'Fake asteroids detonate near enemies for area damage.',
+    synergy:'Turn hallucinations into weapons',
+    apply(gs){ gs.sanityBuild.push('reality_rift'); },
+  },
+  {
+    id:'mutation_surge', name:'MUTATION SURGE', icon:'⬡',
+    desc:'Future sanity breaks offer 4 choices instead of 3.',
+    synergy:'Accelerates build diversity',
+    apply(gs){ gs.sanityBuild.push('mutation_surge'); },
+  },
+  {
+    id:'blood_mind', name:'BLOOD MIND', icon:'†',
+    desc:'Spending sanity on abilities restores 3 sanity on kill streaks (3+ combo).',
+    synergy:'Combo + sanity loop',
+    apply(gs){ gs.sanityBuild.push('blood_mind'); },
+  },
+  {
+    id:'phantom_swarm', name:'PHANTOM SWARM', icon:'◈',
+    desc:'At fractured sanity, spawn 2 phantoms every 8 seconds.',
+    synergy:'Requires Psychic Echo for full effect',
+    apply(gs){ gs.sanityBuild.push('phantom_swarm'); },
+  },
+];
+
+let _mutationOffering = [];
+let _pendingMutationTier = null;
+
+function hasSanityMutation(id){ return gs.sanityBuild && gs.sanityBuild.includes(id); }
+
+function getSanityDamageMult(){
+  if(!gs.sanity && gs.sanity!==0) return 1;
+  let mult = 1;
+  if(hasSanityMutation('fractured_fury')) mult += ((SANITY_MAX - gs.sanity) / SANITY_MAX) * 0.6;
+  if(hasSanityMutation('mind_break') && getSanityTier(gs.sanity)==='critical') mult *= 1.8;
+  return mult;
+}
+
+function renderSanityMutationBar(){
+  let el = document.getElementById('sanity-mutation-bar');
+  if(!el || !gs.sanityBuild) return;
+  el.innerHTML = gs.sanityBuild.map(id=>{
+    let m = SANITY_MUTATIONS.find(x=>x.id===id);
+    return m ? `<div class="sanity-mut-badge">${m.name}</div>` : '';
+  }).join('');
+}
+
+function checkSanityTierCrossing(prevSanity, newSanity){
+  let prevTier = getSanityTier(prevSanity);
+  let newTier = getSanityTier(newSanity);
+  if(newTier === prevTier || newTier === 'stable') return;
+  const tierOrder = { unstable:1, fractured:2, critical:3 };
+  if((tierOrder[newTier]||0) <= (tierOrder[prevTier]||99)) return;
+  if(!gs.sanityTiersCrossed) gs.sanityTiersCrossed = {};
+  if(gs.sanityTiersCrossed[newTier]) return;
+  gs.sanityTiersCrossed[newTier] = true;
+  setTimeout(()=> openSanityMutationPick(newTier), 600);
+}
+
+function openSanityMutationPick(tier){
+  if(currentScreen !== 'play' && currentScreen !== 'mutation') return;
+  _pendingMutationTier = tier;
+  let owned = gs.sanityBuild || [];
+  let pool = SANITY_MUTATIONS.filter(m => !owned.includes(m.id));
+  if(pool.length === 0) return;
+  for(let i = pool.length - 1; i > 0; i--){
+    let j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  let count = hasSanityMutation('mutation_surge') ? 4 : 3;
+  _mutationOffering = pool.slice(0, Math.min(count, pool.length));
+  currentScreen = 'mutation';
+  document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+  document.getElementById('mutation-screen').classList.remove('hidden');
+  let labels = { unstable:'UNSTABLE — THE MIND SLIPS', fractured:'FRACTURED — REALITY CRACKS', critical:'CRITICAL — TOTAL BREAKDOWN' };
+  document.getElementById('mutation-tier-label').textContent = labels[tier] || tier.toUpperCase();
+  renderMutationPick();
+  audio.bossWarn();
+}
+
+function renderMutationPick(){
+  let grid = document.getElementById('mutation-items');
+  if(!grid) return;
+  grid.innerHTML = '';
+  _mutationOffering.forEach((m, idx) => {
+    grid.innerHTML += `
+      <div class="mutation-card" onclick="G.pickSanityMutation(${idx})">
+        <div class="mutation-card-icon">${m.icon}</div>
+        <div class="mutation-card-name">${m.name}</div>
+        <div class="mutation-card-desc">${m.desc}</div>
+        <div class="mutation-card-synergy">${m.synergy||''}</div>
+      </div>`;
+  });
+}
+
+function applySanityMutation(id){
+  let m = SANITY_MUTATIONS.find(x=>x.id===id);
+  if(!m || hasSanityMutation(id)) return;
+  if(!gs.sanityBuild) gs.sanityBuild = [];
+  m.apply(gs);
+  renderSanityMutationBar();
+  spawnPopup(gs.ship.x, gs.ship.y, m.name, '#f6f');
+  audio.ability();
+}
+
+function spawnPhantom(x, y){
+  if(!gs.phantoms) gs.phantoms = [];
+  gs.phantoms.push({
+    x:x??rnd(40,W-40), y:y??rnd(40,H-40),
+    vx:0, vy:0, life:12, pulse:0,
+    fireTimer: rnd(0.3, 1.0), dmg: 1,
+  });
+}
+
+function updatePhantoms(dt){
+  if(!gs.phantoms) gs.phantoms = [];
+  // phantom_swarm periodic spawn
+  if(hasSanityMutation('phantom_swarm') && hasSanityMutation('psychic_echo')){
+    let tier = getSanityTier(gs.sanity||100);
+    if(tier==='fractured' || tier==='critical'){
+      gs.phantomSwarmTimer = (gs.phantomSwarmTimer||0) + dt;
+      if(gs.phantomSwarmTimer > 8){
+        gs.phantomSwarmTimer = 0;
+        spawnPhantom(); spawnPhantom();
+      }
+    }
+  }
+  gs.phantoms.forEach(p=>{
+    p.life -= dt; p.pulse += dt;
+    let nearest = null, nearestD = Infinity;
+    [...gs.asteroids, ...gs.enemies].forEach(t=>{
+      let d = wrappedDist(p, t);
+      if(d < nearestD){ nearestD = d; nearest = t; }
+    });
+    if(nearest){
+      let dd = wrappedDelta(p, nearest);
+      let d = Math.sqrt(dd.dx*dd.dx+dd.dy*dd.dy)||1;
+      let spd = 140;
+      p.vx = lerp(p.vx, (dd.dx/d)*spd, dt*2.5);
+      p.vy = lerp(p.vy, (dd.dy/d)*spd, dt*2.5);
+      if(nearestD < 28){
+        nearest.hp = (nearest.hp||1) - 2;
+        explode(p.x, p.y, '#f6f', 8);
+        p.life = 0;
+        audio.hit();
+        if((nearest.hp||0) <= 0){
+          if(nearest.type){
+            if(nearest.type==='boss'){ addScore(1500+gs.wave*100, nearest.x, nearest.y); onBossKill(nearest); }
+            else { addScore(POINTS[nearest.type]||100, nearest.x, nearest.y); explode(nearest.x, nearest.y, '#f6f', 12); audio.explode(); }
+            gs.enemies = gs.enemies.filter(e => e !== nearest);
+          } else {
+            gs.asteroids = gs.asteroids.filter(a => a !== nearest);
+            let k = nearest.size===SIZES.large?'large':nearest.size===SIZES.medium?'medium':'small';
+            addScore(POINTS[k]||50, nearest.x, nearest.y);
+            gs.runAsteroidKills++;
+            splitAsteroid(nearest);
+          }
+        }
+      }
+    }
+    p.x = wrap(p.x + p.vx*dt, W);
+    p.y = wrap(p.y + p.vy*dt, H);
+    p.fireTimer -= dt;
+    if(p.fireTimer <= 0 && nearest && nearestD < 400){
+      let dd = wrappedDelta(p, nearest);
+      let a = Math.atan2(dd.dy, dd.dx);
+      gs.bullets.push({x:p.x,y:p.y,vx:Math.cos(a)*320,vy:Math.sin(a)*320,life:1.0,owner:'player',phantom:true});
+      p.fireTimer = 0.7;
+    }
+  });
+  gs.phantoms = gs.phantoms.filter(p=>p.life>0);
+}
+
+function drawPhantoms(){
+  if(!gs.phantoms) return;
+  gs.phantoms.forEach(p=>{
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    let pulse = 0.5+0.5*Math.sin(p.pulse*6);
+    ctx.globalAlpha = 0.45 + pulse*0.25;
+    ctx.shadowColor='#f6f'; ctx.shadowBlur=14;
+    ctx.strokeStyle='#f6f'; ctx.lineWidth=1.2;
+    ctx.beginPath();
+    ctx.moveTo(10,0); ctx.lineTo(-6,-8); ctx.lineTo(-2,0); ctx.lineTo(-6,8);
+    ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,0,12+pulse*3,0,TAU); ctx.stroke();
+    ctx.restore();
+  });
+}
+
+function makeAlienFighter(){
+  let e = randEdge();
+  let tier = getTier(gs.wave);
+  let wa = rnd(0, TAU);
+  return {
+    type:'alien', x:e.x, y:e.y,
+    vx:Math.cos(wa)*50, vy:Math.sin(wa)*50,
+    angle:0,
+    hp: 2 + Math.floor(tier / 2),
+    fireTimer:rnd(0.4, 1.2),
+    fireRate: Math.max(0.32, 0.75 - gs.wave*0.015 - tier*0.04),
+    size: 16,
+    pattern: Math.random()<0.45 ? 'strafe' : 'hunter',
+    waveOffset: rnd(0, TAU),
+  };
+}
+
+function updateAlien(e, dt, target){
+  let tier = getTier(gs.wave);
+  let diffMult = gs.difficulty==='hard'?1.25:gs.difficulty==='easy'?0.75:1;
+  let maxSpd = (75 + gs.wave*2.5 + tier*10) * diffMult;
+  let {dx, dy} = wrappedDelta(e, target);
+  let d = Math.sqrt(dx*dx+dy*dy)||1;
+  let tx = dx/d, ty = dy/d;
+  if(e.pattern==='strafe'){
+    e.waveOffset = (e.waveOffset||0) + dt*2.2;
+    let perpX = -ty, perpY = tx;
+    e.vx = lerp(e.vx, perpX*maxSpd*0.95 + tx*maxSpd*0.35, dt*1.6);
+    e.vy = lerp(e.vy, perpY*maxSpd*0.95 + ty*maxSpd*0.35, dt*1.6);
+  } else {
+    e.vx = lerp(e.vx, tx*maxSpd, dt*2.0);
+    e.vy = lerp(e.vy, ty*maxSpd, dt*2.0);
+  }
+  let sp = Math.sqrt(e.vx*e.vx+e.vy*e.vy);
+  if(sp > maxSpd){ e.vx = e.vx/sp*maxSpd; e.vy = e.vy/sp*maxSpd; }
+  e.x = wrap(e.x + e.vx*dt, W);
+  e.y = wrap(e.y + e.vy*dt, H);
+  e.angle = Math.atan2(ty, tx);
+  e.fireTimer -= dt;
+  if(e.fireTimer <= 0 && !gs.activePowerups.cloak && d < 520){
+    let bspd = 190 + gs.wave*4 + tier*10;
+    for(let s=-1;s<=1;s++){
+      let ang = Math.atan2(ty,tx) + s*0.18 + rnd(-0.06,0.06);
+      gs.bullets.push({x:e.x,y:e.y,vx:Math.cos(ang)*bspd,vy:Math.sin(ang)*bspd,life:1.5,owner:'enemy'});
+    }
+    e.fireTimer = e.fireRate;
+  }
+}
+
+
 
 function getSanityTier(s){ return s>=75?'stable':s>=50?'unstable':s>=25?'fractured':'critical'; }
 
@@ -820,8 +1132,10 @@ function updateSanityUI(){
 
 function drainSanity(amt, reason){
   if(!gs.sanity && gs.sanity!==0) return;
+  let prev = gs.sanity;
   gs.sanity = Math.max(0, gs.sanity - amt);
   updateSanityUI();
+  checkSanityTierCrossing(prev, gs.sanity);
   if(getSanityTier(gs.sanity)==='critical' && !gs.sanityCriticalFlag){
     gs.sanityCriticalFlag = true;
     announceEvent('REALITY FRACTURE');
@@ -831,6 +1145,7 @@ function drainSanity(amt, reason){
 
 function restoreSanity(amt){
   if(gs.sanity===undefined) return;
+  if(hasSanityMutation('void_hunger') && gs.sanity < 50) amt *= 2;
   gs.sanity = Math.min(SANITY_MAX, gs.sanity + amt);
   updateSanityUI();
 }
@@ -928,14 +1243,32 @@ function updateHallucinations(dt){
   let spawnRate = tier==='critical'?1.2:tier==='fractured'?2.5:4.5;
   if(gs.hallucTimer > spawnRate){
     gs.hallucTimer = 0;
-    let kind = Math.random() < 0.6 ? 'asteroid' : 'powerup';
-    gs.hallucinations.push({
+    let kind = hasSanityMutation('psychic_echo') && Math.random() < 0.35 ? 'phantom'      : Math.random() < 0.6 ? 'asteroid' : 'powerup';
+    if(kind==='phantom'){ spawnPhantom(rnd(40,W-40), rnd(40,H-40)); }
+    else gs.hallucinations.push({
       x:rnd(40,W-40), y:rnd(40,H-40),
       kind, rot:rnd(0,TAU), size:rnd(10,30), life:rnd(4,8), pulse:0,
       type: kind==='powerup' ? POWERUP_TYPES[rndInt(0,POWERUP_TYPES.length-1)] : null,
     });
   }
-  gs.hallucinations.forEach(h=>{ h.life -= dt; h.pulse += dt; });
+  gs.hallucinations.forEach(h=>{
+    h.life -= dt; h.pulse += dt;
+    if(hasSanityMutation('reality_rift') && h.kind==='asteroid'){
+      let hit = false;
+      [...gs.enemies, ...gs.asteroids].forEach(t=>{
+        if(wrappedDist(h,t) < h.size + 30){
+          hit = true;
+          if(t.hp !== undefined) t.hp = (t.hp||1) - 1;
+          else if(!t.type){ /* asteroid */ }
+        }
+      });
+      if(hit){
+        explode(h.x,h.y,'#f6f',10);
+        spawnShockwave(h.x,h.y,'#f6f',50);
+        h.life = 0;
+      }
+    }
+  });
   gs.hallucinations = gs.hallucinations.filter(h=>h.life>0);
 }
 
@@ -968,11 +1301,24 @@ function updateWorldEvent(dt){
       if(d > 30){ gs.ship.vx += (dd.dx/d)*pull*0.5; gs.ship.vy += (dd.dy/d)*pull*0.5; }
     }
   }
+  if(ev.type==='alien_invasion'){
+    gs.asteroidsFrozen = true;
+    ev.spawnTimer = (ev.spawnTimer||0) - dt;
+    if(ev.spawnTimer <= 0){
+      gs.enemies.push(makeAlienFighter());
+      ev.spawnTimer = 1.6 - Math.min(0.8, gs.wave*0.02);
+    }
+    if(!ev.started){
+      ev.started = true;
+      for(let i=0;i<4;i++) gs.enemies.push(makeAlienFighter());
+    }
+  }
   if(ev.type==='void_breach') drainSanity(3*dt);
   if(ev.type==='solar_flare') gs.solarFlare = true;
   if(ev.timer <= 0){
     gs.activeEvent = null;
     gs.solarFlare = false;
+    gs.asteroidsFrozen = false;
   }
 }
 
@@ -1073,6 +1419,11 @@ function initGameState(shipId) {
     solarFlare: false,
     comboPulse: 0,
     runMutations: {},
+    sanityBuild: [],
+    sanityTiersCrossed: {},
+    phantoms: [],
+    phantomSwarmTimer: 0,
+    asteroidsFrozen: false,
   };
   gs.ship = makeShip();
   updateSanityUI();
@@ -1624,6 +1975,7 @@ function addScore(pts, x, y){
     if(gs.comboCount>=20) gs.comboPulse = 0.6;
   }
   restoreSanity(0.3 + mult * 0.15);
+  if(hasSanityMutation('blood_mind') && gs.comboCount >= 3) restoreSanity(3);
   document.getElementById('score-display').textContent=gs.score;
 }
 
@@ -1942,13 +2294,17 @@ function update(dt){
 
   // Asteroids (time-scaled)
   let edt = dt * gs.timeScale;
+  if(hasSanityMutation('mind_break') && getSanityTier(gs.sanity)==='critical') drainSanity(1*dt);
+  gs._sanityDmgMult = getSanityDamageMult();
   gs.asteroids.forEach(a => {
+    if(gs.asteroidsFrozen) return;
     a.x = wrap(a.x + a.vx * edt, W);
     a.y = wrap(a.y + a.vy * edt, H);
     a.rot += a.rotSpeed * edt;
     updateAsteroidBehavior(a, dt);
   });
   updateHallucinations(dt);
+  updatePhantoms(dt);
   updateWorldEvent(dt);
   // Passive sanity drain under pressure
   if(gs.wave >= 6) drainSanity(0.4 * dt);
@@ -1974,6 +2330,7 @@ function update(dt){
   gs.enemies.forEach(e => {
     if(e.type === 'turret')      updateTurret(e, edt, target);
     else if(e.type === 'boss')   updateBoss(e, edt, target);
+    else if(e.type === 'alien')  updateAlien(e, edt, target);
     else                          updateDrone(e, edt, target);
   });
 
@@ -2016,6 +2373,8 @@ function update(dt){
           spawnShockwave(a.x, a.y, '#8ef', 40);
           return;
         }
+        let sanityDmg = gs._sanityDmgMult || 1;
+        if(sanityDmg > 1 && Math.random() < (sanityDmg - 1)){ a.hp = (a.hp||1) - 1; }
         if(a.elite==='shielded' && a.eliteShield > 0){
           a.eliteShield--;
           b.life = 0; audio.hit(); shake(3);
@@ -2037,7 +2396,8 @@ function update(dt){
       if(deadE.has(ei) || b.life <= 0) return;
       let hitR = e.type === 'boss' ? e.size : 20;
       if(wrappedDist(b, e) < hitR){
-        e.hp--; b.life = 0;
+        let hits = 1 + ((gs._sanityDmgMult||1) > 1.4 ? 1 : 0);
+        e.hp -= hits; b.life = 0;
         audio.hit(); shake(e.type==='boss'?5:2);
         if(e.hp <= 0){
           deadE.add(ei);
@@ -2049,6 +2409,7 @@ function update(dt){
             audio.explode();
             addScore(POINTS[e.type], e.x, e.y);
             if(e.type === 'turret') gs.runTurretKills++;
+            if(e.type === 'alien'){ spawnPopup(e.x,e.y,'ALIEN DOWN','#0f8'); }
             if(Math.random() < 0.3) gs.powerups.push(makePowerup(e.x, e.y));
           }
         }
@@ -2426,7 +2787,14 @@ function drawBullet(b){
 function drawEnemy(e){
   if(e.type === 'boss'){ drawBoss(e); return; }
   ctx.save();ctx.translate(e.x,e.y);
-  if(e.type==='turret'){
+  if(e.type==='alien'){
+    ctx.rotate(e.angle||0);
+    ctx.shadowColor='#0f8'; ctx.shadowBlur=14; ctx.strokeStyle='#0f8'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.ellipse(0,0,16,8,0,0,TAU); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-10,0); ctx.lineTo(-18,-6); ctx.lineTo(-18,6); ctx.closePath(); ctx.stroke();
+    ctx.shadowBlur=8; ctx.fillStyle='rgba(0,255,128,0.35)';
+    ctx.beginPath(); ctx.ellipse(0,-3,6,3,0,0,TAU); ctx.fill();
+  } else if(e.type==='turret'){
     ctx.shadowColor='#f84';ctx.shadowBlur=12;ctx.strokeStyle='#f84';ctx.lineWidth=1.5;
     ctx.rotate(e.rot);
     ctx.beginPath();
@@ -2504,7 +2872,7 @@ function drawThreatIndicators(){
   if(!gs.ship) return;
   let threats = [];
   gs.enemies.forEach(e => {
-    let col = e.type === 'boss' ? '#f44' : e.type === 'turret' ? '#f84' : '#f4f';
+    let col = e.type === 'boss' ? '#f44' : e.type === 'alien' ? '#0f8' : e.type === 'turret' ? '#f84' : '#f4f';
     threats.push({ x:e.x, y:e.y, color:col, size:e.type === 'boss' ? 8 : 5 });
   });
   gs.asteroids.forEach(a => {
@@ -2701,7 +3069,7 @@ function drawHallucinations(){
 function render(){
   ctx.fillStyle='rgba(0,0,8,.92)';ctx.fillRect(0,0,W,H);
   drawStars();
-  if(currentScreen!=='play') return;
+  if(currentScreen!=='play' && currentScreen!=='mutation') return;
   // Screen shake
   ctx.save();
   if(gs.shake>0.1){
@@ -2713,6 +3081,7 @@ function render(){
   gs.particles.forEach(drawParticle);
   gs.powerups.forEach(drawPowerup);
   drawHallucinations();
+  drawPhantoms();
   gs.asteroids.forEach(drawAsteroid);
   gs.enemies.forEach(drawEnemy);
   gs.bullets.forEach(drawBullet);
@@ -2768,6 +3137,10 @@ function render(){
     ctx.save(); ctx.globalAlpha=gs.comboPulse*0.15;
     ctx.fillStyle='#ff0'; ctx.fillRect(0,0,W,H); ctx.restore();
   }
+  if(gs.activeEvent && gs.activeEvent.type==='alien_invasion'){
+    ctx.save(); ctx.globalAlpha=0.05+Math.sin(Date.now()*0.004)*0.02;
+    ctx.fillStyle='#0f8'; ctx.fillRect(0,0,W,H); ctx.restore();
+  }
   if(gs.activeEvent && gs.activeEvent.type==='void_breach'){
     ctx.save(); ctx.globalAlpha=0.06;
     ctx.strokeStyle='#909'; ctx.lineWidth=1;
@@ -2789,6 +3162,7 @@ function loop(ts){
   let dt=Math.min((ts-gs.lastTime)/1000,.05);
   gs.lastTime=ts;
   if(currentScreen==='play') update(dt);
+  else if(currentScreen==='mutation'){ /* paused */ }
   render();
   raf=requestAnimationFrame(loop);
 }
@@ -3256,6 +3630,17 @@ let _shopPurchased = new Set();
 function openShop(wave) {
   // Shuffle and pick 4
   let pool = [...SHOP_ITEMS];
+  if(wave >= 10 && Math.random() < 0.45){
+    let unowned = SANITY_MUTATIONS.filter(m => !(gs.sanityBuild||[]).includes(m.id));
+    if(unowned.length){
+      let sm = unowned[rndInt(0, unowned.length-1)];
+      pool.push({
+        id:'sanity_'+sm.id, name:sm.name, desc:sm.desc+' (Sanity mutation)', icon:sm.icon,
+        type:'sanity', cost:160,
+        apply(save){ applySanityMutation(sm.id); },
+      });
+    }
+  }
   for(let i = pool.length - 1; i > 0; i--){
     let j = Math.floor(Math.random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -3282,6 +3667,7 @@ function renderShop(){
     let canAfford = save.credits >= item.cost;
     let cls = purchased ? 'shop-sold' : !canAfford ? 'shop-cant-afford' : '';
     if(item.type==='corrupted') cls += ' corrupted';
+    if(item.type==='sanity') cls += ' corrupted';
     grid.innerHTML += `
       <div class="shop-card ${cls}" onclick="G.buyShopItem(${idx})">
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
@@ -3303,6 +3689,16 @@ function renderShop(){
 let _difficulty = 'normal';
 
 const G = {
+  pickSanityMutation(idx){
+    let m = _mutationOffering[idx];
+    if(!m) return;
+    applySanityMutation(m.id);
+    currentScreen = 'play';
+    document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+    document.getElementById('hud').classList.remove('hidden');
+    gs.lastTime = performance.now();
+    renderSanityMutationBar();
+  },
   buyShopItem(idx){
     let item = _shopOffering[idx];
     if(!item || _shopPurchased.has(item.id)) return;
@@ -3340,6 +3736,7 @@ const G = {
     document.getElementById('score-display').textContent='0';
     updateLivesUI();
     renderAbilityHUD();
+    renderSanityMutationBar();
     announceWave(1);
     spawnWave();
   },
