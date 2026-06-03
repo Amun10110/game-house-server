@@ -5,7 +5,9 @@ const cors = require("cors");
 
 const app = express();
 app.use(cors());
+const path = require("path");
 app.get("/", (req, res) => res.send("Game House Server running ✓"));
+app.get("/asteroids", (req, res) => res.sendFile(path.join(__dirname, "asteroids.html")));
 
 const server = http.createServer(app);
 const io = new Server(server, {
